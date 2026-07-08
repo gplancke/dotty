@@ -55,8 +55,7 @@ brew_packages:
       - llvm
       - luarocks
       - mkcert
-      - name: neovim
-        state: head
+      - neovim
       - nmap
       - psviderski/tap/uncloud
       - rclone
