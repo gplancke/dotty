@@ -84,6 +84,15 @@
       }}
   when: pkg_install_mise
 
+# Order matters: foundation tools (no backend prefix — runtimes and package
+# managers like python/node/npm/uv/pipx) must install before backend packages
+# (npm:*, pipx:*, ...) that rely on them. mise.yml installs foundation first.
+- name: Split mise tools into foundation and backend groups
+  ansible.builtin.set_fact:
+    mise_foundation_tools: "{{ mise_packages_to_install | reject('search', ':') | list }}"
+    mise_backend_tools: "{{ mise_packages_to_install | select('search', ':') | list }}"
+  when: pkg_install_mise
+
 ###############################################################################
 # Step 3: Install Homebrew packages
 ###############################################################################

@@ -1,0 +1,48 @@
+---
+# Resilient per-tool mise installer.
+#
+# Included by mise.yml once per group. Params (pass as vars):
+#   mise_tools:  list of tool specs (e.g. "node", "rust@nightly", "npm:typescript")
+#   mise_group:  label for messages ("foundation" | "backend")
+#   mise_path:   PATH to use (mise bin + shims + system PATH)
+#
+# Robustness (mirrors the Homebrew hardening):
+#   * one tool at a time — one failure never blocks the rest
+#   * skip tools already installed (`mise where`) — idempotent, and avoids mise
+#     re-resolving "latest" every run (the source of npm-backend "invalid
+#     versions" errors)
+#   * retry transient failures, then tolerate (ignore_errors) and collect into
+#     mise_failed_tools for the end-of-run summary
+
+- name: "Install mise tools ({{ mise_group }})"
+  ansible.builtin.shell:
+    cmd: |
+      export PATH="{{ mise_path }}"
+      name="{{ item }}"
+      base="${name%%@*}"
+      if mise where "${base}" >/dev/null 2>&1; then
+        echo "already-installed"
+      else
+        mise use --global "${name}"
+      fi
+    executable: /bin/bash
+  environment:
+    HOME: "{{ target_home }}"
+  loop: "{{ mise_tools }}"
+  register: mise_tool_result
+  retries: 2
+  delay: 5
+  until: mise_tool_result is succeeded
+  failed_when: mise_tool_result.rc != 0
+  changed_when:
+    - mise_tool_result.rc == 0
+    - "'already-installed' not in (mise_tool_result.stdout | default(''))"
+  ignore_errors: true
+
+- name: "Record failed mise tools ({{ mise_group }})"
+  ansible.builtin.set_fact:
+    mise_failed_tools: >-
+      {{ (mise_failed_tools | default([])) +
+         (mise_tool_result.results | default([])
+          | selectattr('failed', 'defined') | selectattr('failed')
+          | map(attribute='item') | list) }}

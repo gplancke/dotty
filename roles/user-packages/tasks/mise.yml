@@ -1,16 +1,21 @@
 ---
-# Mise tool installation
-# Two-step approach per tool:
-# - If tool is NOT in global config: `mise use --global tool@version` (adds + installs + locks)
-# - If tool IS in global config: `mise install tool` (installs at locked version, no upgrade)
+# Mise tool installation — ordered + resilient.
 #
-# Entries can be plain names (e.g. "node") or include a version (e.g. "rust@nightly").
-# Plain names default to @latest when first added.
+# Ordering (the user's requirement): foundation tools (runtimes + package
+# managers: python, node, npm, uv, pipx, ...) install FIRST, then a reshim so
+# their shims are on PATH, then the backend packages that rely on them
+# (npm:*, pipx:*). i.e. the package manager before any tool relying on it.
+#
+# Resilience + idempotency live in mise_install.yml.
+
+- name: Set mise PATH (mise bin + shims + system PATH)
+  ansible.builtin.set_fact:
+    mise_path: "{{ target_home }}/.local/bin:{{ target_home }}/.local/share/mise/shims:{{ ansible_facts['env']['PATH'] }}"
 
 - name: Check if mise is available
   ansible.builtin.shell:
     cmd: |
-      export PATH="{{ target_home }}/.local/bin:$PATH"
+      export PATH="{{ mise_path }}"
       command -v mise
   args:
     executable: /bin/bash
@@ -18,57 +23,43 @@
   changed_when: false
   failed_when: false
 
-- name: Check which mise tools are already in global config
+- name: Install foundation mise tools (runtimes + package managers)
+  ansible.builtin.include_tasks: mise_install.yml
+  vars:
+    mise_tools: "{{ mise_foundation_tools | default([]) }}"
+    mise_group: foundation
+  when:
+    - mise_check.rc == 0
+    - mise_foundation_tools | default([]) | length > 0
+
+# Reshim so freshly-installed uv/npm/pipx are resolvable on PATH — this is what
+# lets the pipx backend find uv and use uvx (fixes "pipx is not installed").
+- name: Reshim mise (make foundation providers available)
   ansible.builtin.shell:
     cmd: |
-      export PATH="{{ target_home }}/.local/bin:$PATH"
-      mise ls --global --json 2>/dev/null | grep -o '"{{ item.split("@")[0] }}"' || true
+      export PATH="{{ mise_path }}"
+      mise reshim
   args:
     executable: /bin/bash
   environment:
     HOME: "{{ target_home }}"
-  loop: "{{ mise_packages_to_install }}"
-  register: mise_global_check
+  when: mise_check.rc == 0
   changed_when: false
   failed_when: false
-  when: mise_check.rc == 0
 
-- name: Add new mise tools globally (mise use --global)
-  ansible.builtin.shell:
-    cmd: |
-      export PATH="{{ target_home }}/.local/bin:$PATH"
-      mise use --global {{ item.item if '@' in item.item else item.item + '@latest' }}
-  args:
-    executable: /bin/bash
-  environment:
-    HOME: "{{ target_home }}"
-  loop: "{{ mise_global_check.results }}"
+- name: Install backend mise tools (npm:*, pipx:*, ...)
+  ansible.builtin.include_tasks: mise_install.yml
+  vars:
+    mise_tools: "{{ mise_backend_tools | default([]) }}"
+    mise_group: backend
   when:
     - mise_check.rc == 0
-    - item.stdout | default('') | length == 0
-  register: mise_use
-  changed_when: "'installed' in (mise_use.stderr | default(''))"
-
-- name: Install existing mise tools at locked version (mise install)
-  ansible.builtin.shell:
-    cmd: |
-      export PATH="{{ target_home }}/.local/bin:$PATH"
-      mise install {{ item.item.split("@")[0] }}
-  args:
-    executable: /bin/bash
-  environment:
-    HOME: "{{ target_home }}"
-  loop: "{{ mise_global_check.results }}"
-  when:
-    - mise_check.rc == 0
-    - item.stdout | default('') | length > 0
-  register: mise_install
-  changed_when: "'installed' in (mise_install.stderr | default(''))"
+    - mise_backend_tools | default([]) | length > 0
 
 - name: Trust mise config
   ansible.builtin.shell:
     cmd: |
-      export PATH="{{ target_home }}/.local/bin:$PATH"
+      export PATH="{{ mise_path }}"
       mise trust --all
   args:
     executable: /bin/bash

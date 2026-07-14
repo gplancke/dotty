@@ -74,6 +74,15 @@
           `brew install <pkg>`.
       when: brew_failed_packages | default([]) | length > 0
 
+    - name: Report mise tools that failed after retries
+      ansible.builtin.debug:
+        msg: >-
+          ⚠️  {{ mise_failed_tools | length }} mise tool(s) failed after retries
+          and were skipped: {{ mise_failed_tools | join(', ') }}.
+          Everything else installed. Re-run to retry, or investigate with
+          `mise use --global <tool>`.
+      when: mise_failed_tools | default([]) | length > 0
+
     - name: Display completion message
       ansible.builtin.debug:
         msg: |
