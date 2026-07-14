@@ -84,13 +84,22 @@
       }}
   when: pkg_install_mise
 
-# Order matters: foundation tools (no backend prefix — runtimes and package
-# managers like python/node/npm/uv/pipx) must install before backend packages
-# (npm:*, pipx:*, ...) that rely on them. mise.yml installs foundation first.
-- name: Split mise tools into foundation and backend groups
+# Order matters: provider tools (runtimes + backend managers — python, node,
+# npm, uv, pipx, go, rust, cargo) must be installed AND reshimmed before any
+# tool that relies on them. That includes registry tools like `ansible` that
+# have no ":" but use the pipx/uv backend under the hood — so we match by an
+# explicit provider name list, not by the ":" prefix. mise.yml installs
+# providers first, reshims, then the rest.
+- name: Split mise tools into providers and the rest
   ansible.builtin.set_fact:
-    mise_foundation_tools: "{{ mise_packages_to_install | reject('search', ':') | list }}"
-    mise_backend_tools: "{{ mise_packages_to_install | select('search', ':') | list }}"
+    mise_provider_tools: >-
+      {{ mise_packages_to_install
+         | select('regex', '^(python|node|npm|uv|pipx|go|rust|cargo)(@.*)?$')
+         | list }}
+    mise_rest_tools: >-
+      {{ mise_packages_to_install
+         | reject('regex', '^(python|node|npm|uv|pipx|go|rust|cargo)(@.*)?$')
+         | list }}
   when: pkg_install_mise
 
 ###############################################################################

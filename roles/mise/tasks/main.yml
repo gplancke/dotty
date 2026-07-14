@@ -61,6 +61,22 @@
   changed_when: false
   failed_when: false
 
+# Install Ruby from precompiled binaries instead of compiling from source —
+# avoids build-dep failures (e.g. psych/libyaml) on minimal Linux hosts.
+- name: Configure mise to use precompiled Ruby
+  become: true
+  become_user: "{{ target_user }}"
+  ansible.builtin.shell:
+    cmd: |
+      export PATH="{{ target_home }}/.local/bin:$PATH"
+      mise settings set ruby.compile false
+  args:
+    executable: /bin/bash
+  environment:
+    HOME: "{{ target_home }}"
+  changed_when: false
+  failed_when: false
+
 - name: Verify mise installation
   become: true
   become_user: "{{ target_user }}"
