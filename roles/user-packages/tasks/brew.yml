@@ -1,14 +1,20 @@
 ---
-# Homebrew package installation
-
-- name: Set Homebrew paths based on OS
-  ansible.builtin.set_fact:
-    homebrew_prefix: "{{ '/opt/homebrew' if ansible_facts['os_family'] == 'Darwin' and ansible_facts['architecture'] == 'arm64' else '/usr/local' if ansible_facts['os_family'] == 'Darwin' else '/home/linuxbrew/.linuxbrew' }}"
+# Homebrew package installation (formulae, casks, taps).
+# All install resilience lives in roles/homebrew/tasks/install.yml.
+# homebrew_prefix comes from group_vars/all/main.yml.
 
 - name: Check if Homebrew is installed
   ansible.builtin.stat:
     path: "{{ homebrew_prefix }}/bin/brew"
   register: homebrew_check
+
+###############################################################################
+# Taps — add, then trust.
+# Homebrew 6.0.0+ requires non-official taps to be explicitly trusted or their
+# formulae are skipped ("tap formula is not trusted"). `brew trust` is the
+# durable fix; HOMEBREW_NO_REQUIRE_TAP_TRUST is a transition-only escape hatch
+# so the very first run can't prompt before trust is recorded.
+###############################################################################
 
 - name: Add Homebrew taps
   community.general.homebrew_tap:
@@ -16,55 +22,55 @@
     state: present
     path: "{{ homebrew_prefix }}/bin"
   loop: "{{ brew_taps | default([]) }}"
+  register: brew_tap_result
+  retries: 3
+  delay: 5
+  until: brew_tap_result is succeeded
+  ignore_errors: true
   when:
     - homebrew_check.stat.exists
     - brew_taps | default([]) | length > 0
   environment:
     PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+    HOMEBREW_NO_REQUIRE_TAP_TRUST: "1"
 
-- name: Install Homebrew packages
-  community.general.homebrew:
-    name: "{{ brew_simple_packages }}"
-    state: present
-    path: "{{ homebrew_prefix }}/bin"
-  register: brew_result
-  failed_when:
-    - brew_result.failed
-    - "'already installed' not in brew_result.msg"
+- name: Trust Homebrew taps (Homebrew 6.0.0+)
+  ansible.builtin.command:
+    cmd: "{{ homebrew_prefix }}/bin/brew trust {{ item }}"
+  loop: "{{ brew_taps | default([]) }}"
+  register: brew_trust_result
+  changed_when: brew_trust_result.rc == 0 and 'already trusted' not in (brew_trust_result.stderr | default(''))
+  failed_when: false  # no-op on brew < 6.0 (no `trust` command); idempotent otherwise
   when:
     - homebrew_check.stat.exists
-    - brew_simple_packages | default([]) | length > 0
+    - brew_taps | default([]) | length > 0
   environment:
     PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOMEBREW_NO_AUTO_UPDATE: "1"
 
-- name: Install Homebrew packages with custom options
-  community.general.homebrew:
-    name: "{{ item.name }}"
-    state: "{{ item.state | default('present') }}"
-    install_options: "{{ item.install_options | default(omit) }}"
-    path: "{{ homebrew_prefix }}/bin"
-  loop: "{{ brew_custom_packages | default([]) }}"
-  register: brew_result
-  failed_when:
-    - brew_result.failed
-    - "'already installed' not in brew_result.msg"
+###############################################################################
+# Formulae + casks — delegated to the shared resilient installer.
+###############################################################################
+
+- name: Install Homebrew formulae (resilient)
+  ansible.builtin.include_role:
+    name: homebrew
+    tasks_from: install
+  vars:
+    brew_install_kind: formula
+    brew_install_list: "{{ brew_packages_to_install }}"
   when:
     - homebrew_check.stat.exists
-    - brew_custom_packages | default([]) | length > 0
-  environment:
-    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    - brew_packages_to_install | default([]) | length > 0
 
-- name: Install Homebrew casks
-  community.general.homebrew_cask:
-    name: "{{ brew_casks_to_install }}"
-    state: present
-    path: "{{ homebrew_prefix }}/bin"
-  register: brew_result
-  failed_when:
-    - brew_result.failed
-    - "'already an App' not in brew_result.msg"
+- name: Install Homebrew casks (resilient)
+  ansible.builtin.include_role:
+    name: homebrew
+    tasks_from: install
+  vars:
+    brew_install_kind: cask
+    brew_install_list: "{{ brew_casks_to_install }}"
   when:
     - homebrew_check.stat.exists
     - brew_casks_to_install | default([]) | length > 0
-  environment:
-    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"

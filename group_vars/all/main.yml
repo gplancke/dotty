@@ -23,6 +23,13 @@ is_container: >-
   {{ ansible_facts.get('virtualization_role', '') == 'guest'
      and ansible_facts.get('virtualization_type', '') in ['docker', 'container', 'lxc', 'podman', 'containerd'] }}
 
+# Homebrew prefix — single source of truth (evaluated lazily from facts).
+# arm64 macOS: /opt/homebrew · Intel macOS: /usr/local · Linux: linuxbrew
+homebrew_prefix: >-
+  {{ '/opt/homebrew' if ansible_facts['os_family'] == 'Darwin' and ansible_facts['architecture'] == 'arm64'
+     else '/usr/local' if ansible_facts['os_family'] == 'Darwin'
+     else '/home/linuxbrew/.linuxbrew' }}
+
 # Feature flags — controlled by install_mode
 install_homebrew: true
 install_nix: false

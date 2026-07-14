@@ -65,6 +65,15 @@
       tags: [user-packages]
 
   post_tasks:
+    - name: Report Homebrew packages that failed after retries
+      ansible.builtin.debug:
+        msg: >-
+          ⚠️  {{ brew_failed_packages | length }} Homebrew package(s) failed after
+          retries and were skipped: {{ brew_failed_packages | join(', ') }}.
+          Everything else installed. Re-run to retry, or investigate with
+          `brew install <pkg>`.
+      when: brew_failed_packages | default([]) | length > 0
+
     - name: Display completion message
       ansible.builtin.debug:
         msg: |

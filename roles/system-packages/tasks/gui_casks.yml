@@ -1,27 +1,20 @@
 ---
-# GUI application installation via Homebrew casks (macOS)
-
-- name: Set Homebrew paths based on architecture
-  ansible.builtin.set_fact:
-    homebrew_prefix: "{{ '/opt/homebrew' if ansible_facts['architecture'] == 'arm64' else '/usr/local' }}"
+# GUI application installation via Homebrew casks (macOS).
+# homebrew_prefix comes from group_vars/all/main.yml; resilience lives in
+# roles/homebrew/tasks/install.yml.
 
 - name: Check if Homebrew is installed
   ansible.builtin.stat:
     path: "{{ homebrew_prefix }}/bin/brew"
   register: homebrew_check
 
-- name: Install GUI apps via Homebrew casks
-  community.general.homebrew_cask:
-    name: "{{ gui_apps_to_install }}"
-    state: present
-    path: "{{ homebrew_prefix }}/bin"
-  register: brew_result
-  failed_when:
-    - brew_result.failed
-    - "'already an App' not in brew_result.msg"
+- name: Install GUI apps via Homebrew casks (resilient)
+  ansible.builtin.include_role:
+    name: homebrew
+    tasks_from: install
+  vars:
+    brew_install_kind: cask
+    brew_install_list: "{{ gui_apps_to_install }}"
   when:
     - homebrew_check.stat.exists
-    - gui_apps_to_install is defined
-    - gui_apps_to_install | length > 0
-  environment:
-    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    - gui_apps_to_install | default([]) | length > 0

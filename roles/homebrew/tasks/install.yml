@@ -1,0 +1,76 @@
+---
+# Shared resilient Homebrew installer.
+#
+# Included via: ansible.builtin.include_role: { name: homebrew, tasks_from: install }
+#
+# Parameters (pass as vars on the include):
+#   brew_install_kind:  "formula" | "cask"
+#   brew_install_list:  list of items; each item is either a plain string
+#                       (package name) or a dict {name, state, install_options}
+#   homebrew_prefix:    brew prefix (from group_vars, or set by the caller)
+#
+# Behaviour — this is the single place that makes brew "solid as rock":
+#   * installs each item individually (a batch would let one failure block all)
+#   * retries transient failures (bottle CDN 5xx, GitHub rate-limits, races)
+#   * tolerates benign "already installed" / "already an App" messages
+#   * never aborts the play (ignore_errors) — failures are collected instead
+#   * accumulates failures into `brew_failed_packages` for the end-of-run summary
+#
+# `brew update` is done once in the homebrew role, so we disable per-invocation
+# auto-update here (much faster over a long loop, and one less flaky moment).
+
+- name: "Install Homebrew formulae (resilient)"
+  community.general.homebrew:
+    name: "{{ item.name | default(item) }}"
+    state: "{{ item.state | default('present') }}"
+    install_options: "{{ item.install_options | default(omit) }}"
+    path: "{{ homebrew_prefix }}/bin"
+  loop: "{{ brew_install_list }}"
+  register: brew_formula_result
+  retries: 3
+  delay: 5
+  until: brew_formula_result is succeeded
+  failed_when:
+    - brew_formula_result.failed | default(false)
+    - "'already installed' not in (brew_formula_result.msg | default(''))"
+  ignore_errors: true
+  when: brew_install_kind == 'formula'
+  environment:
+    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+    HOMEBREW_NO_ENV_HINTS: "1"
+
+- name: "Install Homebrew casks (resilient)"
+  community.general.homebrew_cask:
+    name: "{{ item.name | default(item) }}"
+    state: "{{ item.state | default('present') }}"
+    install_options: "{{ item.install_options | default(omit) }}"
+    path: "{{ homebrew_prefix }}/bin"
+  loop: "{{ brew_install_list }}"
+  register: brew_cask_result
+  retries: 3
+  delay: 5
+  until: brew_cask_result is succeeded
+  failed_when:
+    - brew_cask_result.failed | default(false)
+    - "'already an App' not in (brew_cask_result.msg | default(''))"
+    - "'already installed' not in (brew_cask_result.msg | default(''))"
+  ignore_errors: true
+  when: brew_install_kind == 'cask'
+  environment:
+    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+    HOMEBREW_NO_ENV_HINTS: "1"
+
+# Collect anything that still failed after retries so the run can report it at
+# the end instead of aborting. The skipped branch registers a result with no
+# `.results`, so `| default([])` keeps this safe. `item` is a package name
+# string (or, rarely, a {name: ...} dict — shown as-is in the summary).
+- name: "Record failed Homebrew packages ({{ brew_install_kind }})"
+  ansible.builtin.set_fact:
+    brew_failed_packages: >-
+      {{ (brew_failed_packages | default([])) +
+         ((brew_cask_result if brew_install_kind == 'cask' else brew_formula_result).results | default([])
+          | selectattr('failed', 'defined') | selectattr('failed')
+          | map(attribute='item')
+          | list) }}

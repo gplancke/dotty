@@ -1,9 +1,9 @@
 ---
 # Homebrew role - Install Homebrew (macOS) or Linuxbrew (Linux)
 
-- name: Set Homebrew paths based on OS
+# homebrew_prefix is defined once in group_vars/all/main.yml.
+- name: Set Homebrew install script URL
   ansible.builtin.set_fact:
-    homebrew_prefix: "{{ '/opt/homebrew' if ansible_facts['os_family'] == 'Darwin' and ansible_facts['architecture'] == 'arm64' else '/usr/local' if ansible_facts['os_family'] == 'Darwin' else '/home/linuxbrew/.linuxbrew' }}"
     homebrew_install_script: "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
 - name: Check if Homebrew is already installed
@@ -65,3 +65,16 @@
 - name: Display Homebrew version
   ansible.builtin.debug:
     msg: "Homebrew installed: {{ brew_version.stdout | default('unknown') }}"
+
+# Update once here so every later install can disable per-invocation
+# auto-update (faster, less flaky). Tolerant: a failed update never aborts.
+- name: Update Homebrew (once per run, tolerant)
+  become: true
+  become_user: "{{ target_user }}"
+  ansible.builtin.command:
+    cmd: "{{ homebrew_prefix }}/bin/brew update"
+  register: brew_update
+  changed_when: "'Already up-to-date' not in (brew_update.stdout | default(''))"
+  failed_when: false
+  environment:
+    HOMEBREW_NO_ENV_HINTS: "1"

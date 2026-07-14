@@ -1,26 +1,20 @@
 ---
-# Native package installation for macOS via Homebrew
-
-- name: Set Homebrew paths based on architecture
-  ansible.builtin.set_fact:
-    homebrew_prefix: "{{ '/opt/homebrew' if ansible_facts['architecture'] == 'arm64' else '/usr/local' }}"
+# Native package installation for macOS via Homebrew.
+# homebrew_prefix comes from group_vars/all/main.yml; resilience lives in
+# roles/homebrew/tasks/install.yml.
 
 - name: Check if Homebrew is installed
   ansible.builtin.stat:
     path: "{{ homebrew_prefix }}/bin/brew"
   register: homebrew_check
 
-- name: Install native packages via Homebrew (macOS)
-  community.general.homebrew:
-    name: "{{ native_packages_to_install }}"
-    state: present
-    path: "{{ homebrew_prefix }}/bin"
-  register: brew_result
-  failed_when:
-    - brew_result.failed
-    - "'already installed' not in brew_result.msg"
+- name: Install native packages via Homebrew (resilient)
+  ansible.builtin.include_role:
+    name: homebrew
+    tasks_from: install
+  vars:
+    brew_install_kind: formula
+    brew_install_list: "{{ native_packages_to_install }}"
   when:
     - homebrew_check.stat.exists
-    - native_packages_to_install | length > 0
-  environment:
-    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+    - native_packages_to_install | default([]) | length > 0

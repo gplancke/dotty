@@ -53,7 +53,9 @@
   ansible.builtin.set_fact:
     os_family_key: "{{ 'darwin' if ansible_facts['os_family'] == 'Darwin' else 'linux' }}"
 
-# Build brew package list: common mode-specific + OS mode-specific lists
+# Build brew package list: common mode-specific + OS mode-specific lists.
+# Entries may be plain strings or dicts ({name, state, install_options}); the
+# shared installer (roles/homebrew/tasks/install.yml) handles both.
 - name: Build brew package list
   ansible.builtin.set_fact:
     brew_packages_to_install: >-
@@ -61,14 +63,6 @@
         (mode_hierarchy[current_mode] | map('extract', brew_packages['common']) | select('defined') | flatten) +
         (mode_hierarchy[current_mode] | map('extract', brew_packages[os_family_key]) | select('defined') | flatten)
       }}
-  when: pkg_install_brew
-
-- name: Split brew packages into simple and custom
-  ansible.builtin.set_fact:
-    brew_simple_packages: >-
-      {{ brew_packages_to_install | select('string') | list }}
-    brew_custom_packages: >-
-      {{ brew_packages_to_install | select('mapping') | list }}
   when: pkg_install_brew
 
 # Build brew cask list: common mode-specific + OS mode-specific lists
