@@ -57,7 +57,9 @@ You can safely re-run dotty at any time. Key behaviors:
 
 ## Gotchas
 
-- **macOS: Xcode CLT** — Must be installed before running bootstrap. The script will prompt but exits if missing.
+- **macOS: Xcode CLT** — Installed automatically and headlessly by `bootstrap.sh` (via `softwareupdate`) if missing — no GUI dialog, no re-run. Provides git, python3, make and the compiler.
+- **macOS: Rosetta 2** — Installed automatically on Apple Silicon (`softwareupdate --install-rosetta --agree-to-license`) for x86_64-only casks/formulae.
+- **macOS: password prompts** — On an already-provisioned Mac you're asked for your password once (Ansible's become). On a *fresh* Mac you'll also be asked once for the CLT / Rosetta installs (via `softwareupdate`), so two prompts total for a first-time bootstrap.
 - **macOS: Nix on Sequoia + FileVault** — The automated Nix installer fails. Install the `.pkg` manually from [nixos.org](https://nixos.org/download/).
 - **macOS: No Docker Desktop** — Licensing concerns. Use [Colima](https://github.com/abiosoft/colima) or [OrbStack](https://orbstack.dev/) instead.
 - **macOS: pip `--break-system-packages`** — Handled automatically by the bootstrap script.

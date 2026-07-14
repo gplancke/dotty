@@ -35,6 +35,63 @@ detect_os() {
 }
 
 ###############################################
+# Install Xcode Command Line Tools (macOS, headless)
+###############################################
+# git, python3, make and the compiler toolchain all ship with the CLT — on a
+# fresh Mac none of them exist yet. Install headlessly via `softwareupdate` (the
+# same trick Homebrew's installer uses): no GUI dialog, no "re-run me" dance.
+# CLT has no separate license step; the only license is the GUI click-through,
+# which the headless path skips. Falls back to the GUI installer if parsing fails.
+install_xcode_clt() {
+  xcode-select -p >/dev/null 2>&1 && return 0
+
+  printf '[DOTTY] Installing Xcode Command Line Tools (headless)...\n'
+
+  # This placeholder makes `softwareupdate` list the CLT as an installable label.
+  CLT_PLACEHOLDER="/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress"
+  touch "${CLT_PLACEHOLDER}"
+
+  # Newest CLT label softwareupdate offers (parsing mirrors Homebrew's installer).
+  CLT_LABEL="$(softwareupdate -l 2>/dev/null \
+    | grep -B 1 -E 'Command Line Tools' \
+    | awk -F'*' '/^ *\*/ {print $2}' \
+    | sed -e 's/^ *Label: //' -e 's/^ *//' \
+    | sort -V \
+    | tail -n1)"
+
+  if [ -n "${CLT_LABEL}" ]; then
+    # Don't let a non-zero (possibly benign) exit abort under `set -e`; the
+    # xcode-select check below is the authoritative verdict.
+    sudo softwareupdate -i "${CLT_LABEL}" --verbose || true
+    rm -f "${CLT_PLACEHOLDER}"
+  else
+    rm -f "${CLT_PLACEHOLDER}"
+    printf '[DOTTY] softwareupdate had no CLT label; falling back to the GUI installer.\n'
+    printf '[DOTTY] Complete the dialog if it appears; waiting for it to finish...\n'
+    xcode-select --install 2>/dev/null || true
+    until xcode-select -p >/dev/null 2>&1; do sleep 5; done
+  fi
+
+  if ! xcode-select -p >/dev/null 2>&1; then
+    printf '[DOTTY] Error: Xcode Command Line Tools install failed.\n'
+    exit 1
+  fi
+}
+
+###############################################
+# Install Rosetta 2 (Apple Silicon only)
+###############################################
+# Some casks/formulae are still x86_64-only. `--agree-to-license` accepts the
+# Rosetta license non-interactively. Idempotent: skip if translation already works.
+install_rosetta() {
+  [ "$(uname -m)" = "arm64" ] || return 0
+  arch -x86_64 /usr/bin/true >/dev/null 2>&1 && return 0
+
+  printf '[DOTTY] Installing Rosetta 2...\n'
+  sudo softwareupdate --install-rosetta --agree-to-license
+}
+
+###############################################
 # Install git (Linux only)
 ###############################################
 install_git() {
@@ -94,13 +151,7 @@ install_ansible() {
 
   case "$DISTRO" in
     darwin)
-      # Ensure Xcode CLI tools
-      if ! xcode-select -p >/dev/null 2>&1; then
-        printf '[DOTTY] Installing Xcode Command Line Tools...\n'
-        xcode-select --install 2>/dev/null || true
-        printf '[DOTTY] Please complete the Xcode CLI tools install, then re-run this script.\n'
-        exit 1
-      fi
+      # Xcode CLT (which provides python3) was already installed by install_xcode_clt.
       python3 -m pip install --user --break-system-packages -q ansible 2>/dev/null || \
         python3 -m pip install --user -q ansible
       ;;
@@ -188,6 +239,11 @@ prompt_vault() {
 run_playbook() {
   cd "${DOTTY_DIR}"
 
+  # Ansible prompts for its own become password. On a FRESH Mac you'll have
+  # already entered sudo once for the Xcode CLT / Rosetta installs above, so this
+  # is a second, separate prompt — acceptable for a rare fresh-machine bootstrap.
+  # On an already-provisioned Mac those installs are skipped, so this is the ONLY
+  # password prompt of the run.
   BECOME_FLAG="--ask-become-pass"
   if [ "$(id -u)" = "0" ]; then
     BECOME_FLAG=""
@@ -222,7 +278,16 @@ main() {
     exit 1
   fi
 
-  install_git
+  if [ "$DISTRO" = "darwin" ]; then
+    # Rosetta first (installs in seconds), then the CLT (can take minutes): the
+    # single sudo prompt from the first softwareupdate call keeps the timestamp
+    # warm so the second reuses it — at most one sudo prompt here, before Ansible
+    # later asks for its own become password.
+    install_rosetta        # Apple Silicon only; no-op otherwise
+    install_xcode_clt      # provides git, python3, make, compiler
+  fi
+
+  install_git              # no-op on macOS (git ships with the CLT)
   install_ansible
   clone_repo
   install_galaxy
