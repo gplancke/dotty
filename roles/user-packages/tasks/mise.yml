@@ -1,11 +1,11 @@
 ---
 # Mise tool installation — ordered + resilient.
 #
-# Ordering (the user's requirement): provider tools (runtimes + package
-# managers: python, node, npm, uv, pipx, ...) install FIRST, then a reshim so
-# their shims are on PATH, then everything that relies on them (npm:*, pipx:*,
-# and registry tools like `ansible` that use the pipx/uv backend). i.e. the
-# package manager before any tool relying on it.
+# Ordering (the user's requirement): foundation tools — languages and package
+# managers (python, node, npm, uv, pipx, bun, pnpm, ...) — install FIRST, then
+# a reshim so their shims are on PATH, then everything that relies on them
+# (npm:*, pipx:*, and registry tools like `ansible` that use the pipx/uv
+# backend). i.e. the package manager before any tool relying on it.
 #
 # Resilience + idempotency live in mise_install.yml.
 
@@ -24,19 +24,19 @@
   changed_when: false
   failed_when: false
 
-- name: Install provider mise tools (runtimes + package managers)
+- name: Install foundation mise tools (languages + package managers)
   ansible.builtin.include_tasks: mise_install.yml
   vars:
-    mise_tools: "{{ mise_provider_tools | default([]) }}"
-    mise_group: providers
+    mise_tools: "{{ mise_foundation_tools | default([]) }}"
+    mise_group: foundation
   when:
     - mise_check.rc == 0
-    - mise_provider_tools | default([]) | length > 0
+    - mise_foundation_tools | default([]) | length > 0
 
 # Reshim so freshly-installed uv/npm/pipx are resolvable on PATH — this is what
 # lets the pipx backend find uv and use uvx (fixes "pipx is not installed"),
 # and must happen before backend/registry tools like `ansible` install.
-- name: Reshim mise (make providers available on PATH)
+- name: Reshim mise (make foundation providers available on PATH)
   ansible.builtin.shell:
     cmd: |
       export PATH="{{ mise_path }}"
@@ -49,7 +49,7 @@
   changed_when: false
   failed_when: false
 
-- name: Install the rest of the mise tools (npm:*, pipx:*, ansible, ...)
+- name: Install the rest of the mise tools (lua-language-server, ansible, npm:*, pipx:*, ...)
   ansible.builtin.include_tasks: mise_install.yml
   vars:
     mise_tools: "{{ mise_rest_tools | default([]) }}"

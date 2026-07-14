@@ -84,22 +84,23 @@
       }}
   when: pkg_install_mise
 
-# Order matters: provider tools (runtimes + backend managers — python, node,
-# npm, uv, pipx, go, rust, cargo) must be installed AND reshimmed before any
-# tool that relies on them. That includes registry tools like `ansible` that
-# have no ":" but use the pipx/uv backend under the hood — so we match by an
-# explicit provider name list, not by the ":" prefix. mise.yml installs
-# providers first, reshims, then the rest.
-- name: Split mise tools into providers and the rest
+# Order matters: "foundation" tools — languages and package managers only
+# (python, node, npm, uv, pipx, bun, pnpm, go, rust, cargo, java, ruby,
+# flutter, ...) — install first, then a reshim, then everything that relies on
+# them. Only true tools stay in the second group: language servers
+# (lua-language-server), backend packages (npm:*, pipx:*), and registry tools
+# that use a backend (ansible → pipx/uv). Add new languages/package managers to
+# the pattern below; anything unlisted falls through to the second group, which
+# runs after the reshim so its backend is available.
+- name: Define the mise foundation pattern (languages + package managers)
   ansible.builtin.set_fact:
-    mise_provider_tools: >-
-      {{ mise_packages_to_install
-         | select('regex', '^(python|node|npm|uv|pipx|go|rust|cargo)(@.*)?$')
-         | list }}
-    mise_rest_tools: >-
-      {{ mise_packages_to_install
-         | reject('regex', '^(python|node|npm|uv|pipx|go|rust|cargo)(@.*)?$')
-         | list }}
+    mise_foundation_re: '^(python|node|npm|pnpm|bun|deno|uv|pipx|go|rust|cargo|java|ruby|flutter|kotlin|zig|elixir)(@.*)?$'
+  when: pkg_install_mise
+
+- name: Split mise tools into foundation and the rest
+  ansible.builtin.set_fact:
+    mise_foundation_tools: "{{ mise_packages_to_install | select('regex', mise_foundation_re) | list }}"
+    mise_rest_tools: "{{ mise_packages_to_install | reject('regex', mise_foundation_re) | list }}"
   when: pkg_install_mise
 
 ###############################################################################
