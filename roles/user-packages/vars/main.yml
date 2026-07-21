@@ -51,6 +51,7 @@ brew_packages:
       - git
       - git-lfs
       - htop
+      - hunk
       - lazygit
       - llvm
       - luarocks
