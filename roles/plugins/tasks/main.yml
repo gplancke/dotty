@@ -108,6 +108,36 @@
   failed_when: false
 
 ###############################################################################
+# tinted-hunk theme — generate from tinty schemes, then apply
+###############################################################################
+# hunk (diff viewer) has no upstream tinted repo, so build.py generates a
+# per-scheme theme from tinty's cloned schemes. It must run AFTER `tinty install`
+# (which clones the schemes) — which is exactly why it lives here and not in the
+# chezmoi run_after hook: that hook fires during `chezmoi apply` (Phase 4),
+# before Homebrew installs tinty (Phase 5), so the schemes aren't there yet and
+# it skips. `tinty apply` then fires tinty's item hook to copy the current
+# scheme into ~/.config/hunk/config.toml. build.py is pure stdlib (no pip deps).
+
+- name: Build tinted-hunk theme and apply the current scheme
+  ansible.builtin.shell:
+    cmd: |
+      command -v tinty   >/dev/null 2>&1 || { echo "tinty not found; skipping"; exit 0; }
+      command -v python3 >/dev/null 2>&1 || { echo "python3 not found; skipping"; exit 0; }
+      build="${HOME}/.config/tinted-theming/tinted-hunk/build.py"
+      schemes="${HOME}/.local/share/tinted-theming/tinty/repos/schemes"
+      [ -f "$build" ]   || { echo "build.py not deployed; skipping"; exit 0; }
+      [ -d "$schemes" ] || { echo "tinty schemes not cloned; skipping"; exit 0; }
+      python3 "$build"
+      tinty apply "$(tinty current)" || true
+    executable: /bin/bash
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: hunk_theme_result
+  changed_when: false
+  failed_when: false
+
+###############################################################################
 # Neovim plugins — vim.pack (built-in manager, Neovim 0.11+)
 ###############################################################################
 # Launching nvim runs `vim.pack.add(plugins)` from init.lua, which clones any
