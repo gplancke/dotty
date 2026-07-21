@@ -1,0 +1,129 @@
+---
+# Plugins & theming role — runs at the very END of provisioning (Phase 6).
+#
+# Why last: these installs depend on tools that Homebrew provides in Phase 5
+# (tmux, tinty, neovim), and on config that chezmoi deploys in Phase 4
+# (~/.zsh_plugins.txt, ~/.tmux.conf, ~/.config/tinted-theming, ~/.config/nvim).
+# Running them here — after both — is what makes tmux plugins and tinted theming
+# actually work on a fresh machine.
+#
+# Runs as the invoking user (no become), mirroring the user-packages role.
+# Every step is tolerant (failed_when: false) and guards on `command -v <tool>`
+# so a `minimal` install with none of these tools simply skips.
+
+- name: Build PATH for plugin/theme installers (local bin + mise shims + brew)
+  ansible.builtin.set_fact:
+    plugins_path: "{{ target_home }}/.local/bin:{{ target_home }}/.local/share/mise/shims:{{ homebrew_prefix }}/bin:{{ homebrew_prefix }}/sbin:/nix/var/nix/profiles/default/bin:{{ ansible_facts['env']['PATH'] }}"
+
+- name: Installing plugins & theming (zsh, tmux, tinty, neovim)
+  ansible.builtin.debug:
+    msg: >-
+      Installing/updating user plugins & theming after Homebrew tools are in
+      place. Any tool that isn't installed is skipped.
+
+###############################################################################
+# zsh plugins — antidote
+###############################################################################
+# antidote is a plain git clone (no Homebrew dependency). `antidote load` clones
+# any plugins listed in ~/.zsh_plugins.txt that are missing; `antidote update`
+# refreshes the ones already there. Run in a clean `zsh -f` (no rc files) so we
+# don't drag in the full interactive config.
+
+- name: Ensure zsh plugins (antidote) are installed and up to date
+  ansible.builtin.shell:
+    cmd: |
+      command -v zsh >/dev/null 2>&1 || { echo "zsh not found; skipping"; exit 0; }
+      antidote_dir="${HOME}/.local/share/antidote"
+      if [ ! -d "$antidote_dir" ]; then
+        echo "cloning antidote"
+        git clone --depth=1 https://github.com/mattmc3/antidote.git "$antidote_dir"
+      fi
+      zsh -fc 'source "$HOME/.local/share/antidote/antidote.zsh"; [ -f "$HOME/.zsh_plugins.txt" ] && antidote load "$HOME/.zsh_plugins.txt" >/dev/null; antidote update' || true
+    executable: /bin/bash
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: zsh_plugins_result
+  changed_when: false
+  failed_when: false
+
+###############################################################################
+# tmux plugins — TPM
+###############################################################################
+# Two steps: (1) make sure TPM itself is present/updated, (2) let TPM install &
+# update the plugins declared in ~/.tmux.conf (tinted-tmux, tmux-resurrect,
+# tmux-battery, tmux-sensible). Step 2 is the piece that was missing before —
+# the old dotfiles function only cloned TPM and never ran install_plugins.
+
+- name: Ensure TPM (tmux plugin manager) is present and up to date
+  ansible.builtin.git:
+    repo: https://github.com/tmux-plugins/tpm
+    dest: "{{ target_home }}/.tmux/plugins/tpm"
+    version: master
+    depth: 1
+    update: true
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: tpm_repo_result
+  changed_when: tpm_repo_result.changed
+  failed_when: false
+
+- name: Install and update tmux plugins via TPM
+  ansible.builtin.shell:
+    cmd: |
+      command -v tmux >/dev/null 2>&1 || { echo "tmux not found; skipping"; exit 0; }
+      tpm="${HOME}/.tmux/plugins/tpm"
+      [ -x "${tpm}/bin/install_plugins" ] || { echo "tpm missing; skipping"; exit 0; }
+      export TMUX_PLUGIN_MANAGER_PATH="${HOME}/.tmux/plugins/"
+      "${tpm}/bin/install_plugins" || true
+      "${tpm}/bin/update_plugins" all || true
+    executable: /bin/bash
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: tmux_plugins_result
+  changed_when: false
+  failed_when: false
+
+###############################################################################
+# tinted theming — tinty
+###############################################################################
+# `tinty install` sets up the configured schemes/templates (idempotent);
+# `tinty update` pulls the latest from the tinted-theming sources. Config comes
+# from ~/.config/tinted-theming (deployed by chezmoi in Phase 4).
+
+- name: Install and update tinted-theming (tinty) themes
+  ansible.builtin.shell:
+    cmd: |
+      command -v tinty >/dev/null 2>&1 || { echo "tinty not found; skipping"; exit 0; }
+      tinty install || true
+      tinty update  || true
+    executable: /bin/bash
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: tinty_result
+  changed_when: false
+  failed_when: false
+
+###############################################################################
+# Neovim plugins — vim.pack (built-in manager, Neovim 0.11+)
+###############################################################################
+# Launching nvim runs `vim.pack.add(plugins)` from init.lua, which clones any
+# missing plugins. `vim.pack.update(nil, { force = true })` then updates them
+# all without the interactive confirmation buffer. `< /dev/null` guards against
+# any stray prompt so headless never hangs.
+
+- name: Install and update Neovim plugins (vim.pack)
+  ansible.builtin.shell:
+    cmd: |
+      command -v nvim >/dev/null 2>&1 || { echo "nvim not found; skipping"; exit 0; }
+      nvim --headless "+lua vim.pack.update(nil, { force = true })" +qa < /dev/null || true
+    executable: /bin/bash
+  environment:
+    PATH: "{{ plugins_path }}"
+    HOME: "{{ target_home }}"
+  register: nvim_plugins_result
+  changed_when: false
+  failed_when: false

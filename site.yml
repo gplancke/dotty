@@ -64,6 +64,12 @@
     - role: user-packages
       tags: [user-packages]
 
+    # Phase 6: Plugins & theming — must run last (needs brew tools from Phase 5
+    # and configs from Phase 4). Installs/updates zsh, tmux, tinty, nvim plugins.
+    - role: plugins
+      when: install_mode | default('dev') != 'minimal'
+      tags: [plugins]
+
   post_tasks:
     - name: Report Homebrew packages that failed after retries
       ansible.builtin.debug:
