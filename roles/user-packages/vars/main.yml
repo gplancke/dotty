@@ -58,6 +58,7 @@ brew_packages:
       - mkcert
       - neovim
       - nmap
+      - nushell
       - psviderski/tap/uncloud
       - rclone
       - sq
