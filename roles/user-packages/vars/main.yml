@@ -18,10 +18,15 @@
 #   install_options:  (optional) extra brew install flags
 ###############################################################################
 
-brew_taps:
+brew_common_taps:
   - anomalyco/tap
   - tinted-theming/tinted
   - psviderski/tap
+
+brew_dev_taps:
+  - saasak/tap
+
+brew_taps: "{{ brew_common_taps + (brew_dev_taps if 'dev' in mode_hierarchy[current_mode] else []) }}"
 
 brew_packages:
   common:
@@ -61,6 +66,7 @@ brew_packages:
       - nushell
       - psviderski/tap/uncloud
       - rclone
+      - saasak/tap/pk
       - sq
       - starship
       - tinted-theming/tinted/tinty

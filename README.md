@@ -1,106 +1,86 @@
 # Dotty
 
-Ansible-first system provisioner for macOS and Linux.
+Set up a Mac or Linux machine with Ansible, Homebrew, Mise and chezmoi.
 
-## Quick Start
+## Bootstrap a machine
+
+Open a terminal as your regular user. You’ll need internet access, `curl`, sudo access and the Dotty vault password.
 
 ```sh
-sh -c "$(curl -fsSL https://raw.github.com/gplancke/dotty/main/bootstrap.sh)"
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/gplancke/dotty/main/bootstrap.sh)"
 ```
 
-The bootstrap script installs Python, pip, and Ansible, then clones this repo and runs the main playbook. You'll be prompted to choose an install mode, whether to install GUI apps, and enter the vault password.
+[Read the script](bootstrap.sh) before running it. It installs missing prerequisites, clones or updates Dotty in `~/.local/share/dotty` and installs the Ansible collections.
 
-## What It Does
+1. Choose **1** for dev, **2** for full or **3** for minimal.
+2. Enter **y** for desktop apps or press **Enter** to skip them. For a development machine, pressing **Enter** at both prompts selects dev without the desktop apps.
+3. Enter the **vault password** to decrypt the key for your dotfiles. At the Ansible **BECOME password** prompt, enter your local sudo password.
 
-Dotty provisions a fresh machine in five phases:
+Check the final summary for skipped packages, then open a new terminal so Homebrew and Mise are on your PATH.
 
-1. **Essentials** — Core build tools and dependencies per distro
-2. **Package managers** — Homebrew, Nix, Mise, Docker (based on feature flags)
-3. **System packages** — Distro-specific packages, GUI casks on macOS, Flatpak on Linux
-4. **Dotfiles** — Managed via [chezmoi](https://www.chezmoi.io/) with age encryption
-5. **Shell** — Shell configuration and directory structure
+## What each mode installs
 
-## Install Modes
+Each row adds to the one above it. The [Homebrew and Mise lists](roles/user-packages/vars/main.yml) and [system package lists](roles/system-packages/vars/main.yml) have the exact packages for each OS.
 
-The bootstrap script prompts for one of three modes:
+| Mode | What you get |
+| --- | --- |
+| **minimal** • 3 | Build tools, user directories, chezmoi dotfiles, Homebrew and Mise. Includes age, fd, fzf, jq, ImageMagick, zoxide, Go, Node.js, npm, Python, uv and nightly Rust. Skips shell customization and plugins. |
+| **dev** • 1, default | Adds Git LFS, GitHub CLI, Docker CLI, uncloud (`uc`), Perseus Kluster (`pk`), Neovim, tmux, Nushell, Starship, Bun, pnpm, TypeScript, Ruff and language servers. Configures the shell, plugins and themes. |
+| **full** • 2 | Adds Flutter, Java, Ruby, DuckDB, Fossil, lazydocker, Trivy, ttyd and other platform tools. Choose **y** at the GUI prompt for the desktop apps below. |
 
-| Mode | Description |
-|---|---|
-| `minimal` | Bare essentials — no Docker, fewer packages |
-| `dev` (default) | Development workstation — all CLI tools, no GUI apps by default |
-| `full` | Everything in dev + extra packages (Flutter, Java, Ruby, etc.) |
+**Desktop apps.** With full mode and GUI enabled, macOS gets Bitwarden, Obsidian, Tailscale, Raycast, Ghostty, AltTab and OrbStack. Linux gets Bitwarden and Obsidian via Flatpak. The GUI prompt controls this list only. Developer casks such as Claude Code, Codex and fonts are selected by mode even when you answer **n**.
 
-A separate `install_gui` flag (default `false`) controls GUI app installation independently of the mode. This allows combinations like `dev` + GUI or `full` without GUI.
+**Docker.** On Linux, Dotty also installs Docker Engine in minimal mode unless running inside a container. On macOS, the CLI needs a runtime such as OrbStack or Colima. Dotty does not install Docker Desktop.
 
-## Supported Platforms
+## Common tasks
 
-- macOS (ARM64 + Intel)
-- Debian / Ubuntu
-- RedHat / Fedora
-- Arch Linux
-- Alpine Linux
+### Update a machine or change modes
 
-## Minimum Requirements
+Run the [bootstrap command](#bootstrap-a-machine) again. It pulls the latest changes and asks you to choose a mode. Switching to a smaller mode leaves previously installed tools in place. If the summary lists a failed package, rerun the command to retry it.
 
-- `curl` or `wget`
-- `git`
-- Internet access
-- `sudo` access (non-root user)
+### Apply a local checkout
 
-## Re-running
+To test edits without pulling from GitHub, run this from your Dotty checkout. Replace the first line if you cloned it elsewhere.
 
-You can safely re-run dotty at any time. Key behaviors:
-
-- **Switching `install_mode`** — The chezmoi config is re-deployed every run, so dotfiles reflect the new mode immediately.
-- **Package managers are install-only** — Homebrew, Mise, Docker, and Nix are installed but never removed. Switching to `minimal` mode skips those roles but does not uninstall previously-installed tools. To fully clean up, uninstall unwanted tools manually.
-- **Idempotent** — Every role is safe to run repeatedly. Re-running on an already-provisioned machine is a no-op for components that are already present.
-
-## Gotchas
-
-- **macOS: Xcode CLT** — Installed automatically and headlessly by `bootstrap.sh` (via `softwareupdate`) if missing — no GUI dialog, no re-run. Provides git, python3, make and the compiler.
-- **macOS: Rosetta 2** — Installed automatically on Apple Silicon (`softwareupdate --install-rosetta --agree-to-license`) for x86_64-only casks/formulae.
-- **macOS: password prompts** — On an already-provisioned Mac you're asked for your password once (Ansible's become). On a *fresh* Mac you'll also be asked once for the CLT / Rosetta installs (via `softwareupdate`), so two prompts total for a first-time bootstrap.
-- **macOS: Nix on Sequoia + FileVault** — The automated Nix installer fails. Install the `.pkg` manually from [nixos.org](https://nixos.org/download/).
-- **macOS: No Docker Desktop** — Licensing concerns. Use [Colima](https://github.com/abiosoft/colima) or [OrbStack](https://orbstack.dev/) instead.
-- **macOS: pip `--break-system-packages`** — Handled automatically by the bootstrap script.
-- **All: Restart your shell** after provisioning for Mise / Nix to be available on `$PATH`.
-
-## Configuration
-
-Feature flags and variables live in `group_vars/all/main.yml`. Key toggles:
-
-- `install_homebrew` — Always enabled
-- `install_nix` — Disabled by default
-- `install_mise` — Always enabled
-- `install_docker` — Enabled for dev/full
-- `install_gui` — GUI apps (casks / Flatpak), default false
-
-Secrets (chezmoi age key) are stored in `group_vars/all/vault.yml` (Ansible Vault encrypted).
-
-## Project Structure
-
+```sh
+cd ~/.local/share/dotty
+make galaxy
+ansible-playbook site.yml --ask-vault-pass --ask-become-pass -e install_mode=dev -e install_gui=false
 ```
-.
-├── bootstrap.sh              # Curl-pipeable entry point
-├── site.yml                  # Main playbook
-├── ansible.cfg
-├── requirements.yml          # Ansible Galaxy dependencies
-├── Makefile
-├── inventory/
-│   └── hosts.yml
-├── group_vars/
-│   └── all/
-│       ├── main.yml          # Feature flags and variables
-│       └── vault.yml         # Encrypted secrets
-└── roles/
-    ├── essentials/           # Core build tools per distro
-    ├── directories/          # User directory structure
-    ├── shell/                # Shell configuration
-    ├── homebrew/             # Homebrew install
-    ├── nix/                  # Nix install
-    ├── mise/                 # Mise runtime manager
-    ├── docker/               # Docker per distro
-    ├── system-packages/      # Distro packages, GUI casks, Flatpak
-    ├── user-packages/        # User packages (brew, nix, mise)
-    └── chezmoi/              # Dotfiles with age encryption
+
+If you already keep the vault password in a private file, you can use the [Makefile](Makefile) instead. It defaults to `~/.dotty-vault-pass`, `MODE=dev` and **GUI enabled**. Override the file with `VAULT_FILE=/path/to/file`. Keep it outside the repository and readable only by you.
+
+```sh
+make apply MODE=dev GUI=false
 ```
+
+### Refresh dotfiles or plugins
+
+From the checkout, run just the role you need. Use the same mode you chose during setup.
+
+```sh
+ansible-playbook site.yml --ask-vault-pass -e install_mode=dev --tags chezmoi
+ansible-playbook site.yml --ask-vault-pass -e install_mode=dev --tags plugins
+```
+
+### Check or upgrade Perseus Kluster
+
+Dev and full add and trust `saasak/tap`. Use the full formula name because Homebrew core’s `pk` is a different program.
+
+```sh
+pk --version
+pk perseus doctor
+brew upgrade saasak/tap/pk
+```
+
+If the version looks wrong, run `type -a pk` to see which copy your shell uses.
+
+### Add a package
+
+Edit [user packages](roles/user-packages/vars/main.yml) for Homebrew or Mise, or [system packages](roles/system-packages/vars/main.yml) for native packages and desktop apps. Put a shared tool in the smallest mode that needs it. Apply your checkout using the commands above.
+
+## Platform notes
+
+- **macOS** supports Intel and Apple Silicon. Bootstrap installs missing Xcode Command Line Tools and installs Rosetta on Apple Silicon. These steps can prompt for sudo before Ansible starts.
+- **Linux** supports Debian/Ubuntu, Fedora/Red Hat, Arch and Alpine families. Some packages and Homebrew casks are platform-specific.
+- **Nix** is disabled by default. See [feature flags](group_vars/all/main.yml) and [playbook order](site.yml) for the full configuration.
